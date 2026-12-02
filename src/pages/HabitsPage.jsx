@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { useViewedUser } from '../contexts/ViewedUserContext';
 import {
@@ -13,6 +13,7 @@ import {
   syncRewardPayoutsForEntry,
 } from '../firebase/firestore';
 import { lastNDays } from '../utils/dates';
+import { markPrimaryDataReady } from '../utils/deferredStart';
 import HabitGrid from '../components/habits/HabitGrid';
 import HabitForm from '../components/habits/HabitForm';
 import Modal from '../components/common/Modal';
@@ -29,7 +30,11 @@ export default function HabitsPage() {
   const { user, isAdmin } = useAuth();
   const { viewedUid, isViewingSelf, users } = useViewedUser();
   const [habits, setHabits] = useState(null);
-  const [entries, setEntries] = useState([]);
+  const [entries, setEntries] = useState(null);
+  // Taps show instantly: the new value lives here until Firestore confirms
+  // (or rolls back on failure), keyed `${habitId}_${date}`.
+  const [pending, setPending] = useState(() => new Map());
+  const writeSeq = useRef(0);
   const [showForm, setShowForm] = useState(false);
   const [editingHabit, setEditingHabit] = useState(null);
 
@@ -51,6 +56,11 @@ export default function HabitsPage() {
     return subscribeEntriesForUserInRange(viewedUid, rangeStart, rangeEnd, setEntries);
   }, [viewedUid, rangeStart, rangeEnd]);
 
+  // Grid is usable - now let the heavier background listeners start.
+  useEffect(() => {
+    if (habits !== null && entries !== null) markPrimaryDataReady();
+  }, [habits, entries]);
+
   const sortedHabits = useMemo(() => {
     if (!habits) return habits;
     return [...habits].sort((a, b) => habitOrderKey(a) - habitOrderKey(b));
@@ -58,20 +68,36 @@ export default function HabitsPage() {
 
   const entriesByHabit = useMemo(() => {
     const map = new Map();
-    for (const e of entries) {
-      if (!map.has(e.habit_id)) map.set(e.habit_id, new Map());
-      map.get(e.habit_id).set(e.date, e);
+    const byHabit = (habitId) => {
+      if (!map.has(habitId)) map.set(habitId, new Map());
+      return map.get(habitId);
+    };
+    for (const e of entries || []) byHabit(e.habit_id).set(e.date, e);
+    for (const { habitId, date, value } of pending.values()) {
+      if (value === null) byHabit(habitId).delete(date);
+      else byHabit(habitId).set(date, { habit_id: habitId, date, value });
     }
     return map;
-  }, [entries]);
+  }, [entries, pending]);
 
-  async function handleCellChange(habit, dateKey, value) {
-    if (value === null) {
-      await deleteEntry(habit.id, viewedUid, dateKey);
-    } else {
-      await setEntry(habit.id, viewedUid, dateKey, value);
-    }
-    await syncRewardPayoutsForEntry(viewedUid, habit, dateKey, value);
+  function handleCellChange(habit, dateKey, value) {
+    const key = `${habit.id}_${dateKey}`;
+    const seq = ++writeSeq.current;
+    setPending((prev) => new Map(prev).set(key, { habitId: habit.id, date: dateKey, value, seq }));
+    const clear = () =>
+      setPending((prev) => {
+        // A newer tap on the same cell owns the override now.
+        if (prev.get(key)?.seq !== seq) return prev;
+        const next = new Map(prev);
+        next.delete(key);
+        return next;
+      });
+
+    const write = value === null ? deleteEntry(habit.id, viewedUid, dateKey) : setEntry(habit.id, viewedUid, dateKey, value);
+    write
+      .then(() => syncRewardPayoutsForEntry(viewedUid, habit, dateKey, value))
+      .catch((err) => console.error('Failed to save entry', err))
+      .finally(clear);
   }
 
   async function handleSaveHabit(data) {

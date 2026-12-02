@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { subscribeRewards, subscribeHabits, subscribeEntriesForUserInRange, subscribeEntriesInRange } from '../firebase/firestore';
 import { computeRewardProgress, milestoneRound } from '../utils/rewards';
 import { addDays, todayKey } from '../utils/dates';
+import { useDeferredStart } from '../utils/deferredStart';
 
 // A reward's within_days (e.g. 365) bounds how far back its progress can
 // possibly need to look; DEFAULT_WINDOW_DAYS covers all-time rewards
@@ -18,11 +19,15 @@ const DEFAULT_WINDOW_DAYS = 400;
 // Pass { allUsers: true } (uid is ignored then) for the admin's cross-user
 // view on the Rewards page - subscribes to every user's rewards/habits/entries
 // at once instead of requiring a profile to be picked first.
-export function useUnlockedRewards(uid, { allUsers = false } = {}) {
+//
+// Pass { defer: true } for always-mounted UI (banner, nav badge) so the heavy
+// entries query starts only after the habits grid has loaded.
+export function useUnlockedRewards(uid, { allUsers = false, defer = false } = {}) {
   const [rewards, setRewards] = useState([]);
   const [habits, setHabits] = useState([]);
   const [entries, setEntries] = useState([]);
-  const active = allUsers || !!uid;
+  const started = useDeferredStart(defer);
+  const active = started && (allUsers || !!uid);
 
   useEffect(() => {
     if (!active) return undefined;

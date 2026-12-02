@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { subscribeRewards, subscribeRewardPayouts, subscribeHabits, subscribeEntriesForHabit } from '../firebase/firestore';
 import { everyNProgress } from '../utils/rewards';
+import { useDeferredStart } from '../utils/deferredStart';
 
 // Per-completion ("recurring") and every-N ("every_n") rewards don't have a single unlock state like
 // milestone rewards do - each qualifying entry mints its own payout record,
@@ -8,11 +9,13 @@ import { everyNProgress } from '../utils/rewards';
 //
 // Pass { allUsers: true } (uid is ignored then) for the admin's cross-user
 // view on the Rewards page.
-export function useRewardPayouts(uid, { allUsers = false } = {}) {
+// Pass { defer: true } for always-mounted UI (nav badge) - see deferredStart.
+export function useRewardPayouts(uid, { allUsers = false, defer = false } = {}) {
   const [rewards, setRewards] = useState([]);
   const [payouts, setPayouts] = useState([]);
   const [habits, setHabits] = useState([]);
-  const active = allUsers || !!uid;
+  const started = useDeferredStart(defer);
+  const active = started && (allUsers || !!uid);
 
   useEffect(() => {
     if (!active) return undefined;
@@ -33,11 +36,13 @@ export function useRewardPayouts(uid, { allUsers = false } = {}) {
   // next payout - one listener per reward, keyed so it only resubscribes
   // when the set of every-N rewards (or their habit/owner) actually changes.
   const [entriesByReward, setEntriesByReward] = useState({});
-  const everyNKey = rewards
-    .filter((r) => r.type === 'every_n' && r.condition?.habit_id)
-    .map((r) => `${r.id}|${r.condition.habit_id}|${r.owner_uid}`)
-    .sort()
-    .join(',');
+  const everyNKey = active
+    ? rewards
+        .filter((r) => r.type === 'every_n' && r.condition?.habit_id)
+        .map((r) => `${r.id}|${r.condition.habit_id}|${r.owner_uid}`)
+        .sort()
+        .join(',')
+    : '';
 
   useEffect(() => {
     if (!everyNKey) return undefined;

@@ -4,6 +4,8 @@ import {
   initializeFirestore,
   persistentLocalCache,
   persistentMultipleTabManager,
+  getPersistentCacheIndexManager,
+  enablePersistentCacheIndexAutoCreation,
   connectFirestoreEmulator,
 } from 'firebase/firestore';
 import { getFunctions, connectFunctionsEmulator } from 'firebase/functions';
@@ -29,6 +31,12 @@ export const auth = getAuth(app);
 export const db = initializeFirestore(app, {
   localCache: useEmulator ? undefined : persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
 });
+
+// Without local indexes, every range query against the offline cache scans
+// every cached entry (years of them after a Loop import) before the first
+// snapshot fires. Let the SDK build client-side indexes as queries need them.
+const cacheIndexManager = useEmulator ? null : getPersistentCacheIndexManager(db);
+if (cacheIndexManager) enablePersistentCacheIndexAutoCreation(cacheIndexManager);
 
 export const functions = getFunctions(app);
 

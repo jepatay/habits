@@ -8,8 +8,8 @@ import { useRewardPayouts } from './useRewardPayouts';
 // the Rewards page is opened - opening the page alone changes nothing here.
 export function usePendingRewardsCount() {
   const { isAdmin } = useAuth();
-  const { rewards } = useUnlockedRewards(null, { allUsers: isAdmin });
-  const recurring = useRewardPayouts(null, { allUsers: isAdmin });
+  const { rewards } = useUnlockedRewards(null, { allUsers: isAdmin, defer: true });
+  const recurring = useRewardPayouts(null, { allUsers: isAdmin, defer: true });
 
   if (!isAdmin) return 0;
 

@@ -5,7 +5,7 @@ import { useUnlockedRewards } from '../../hooks/useUnlockedRewards';
 
 export default function UnlockedBanner() {
   const { user } = useAuth();
-  const { newlyUnlocked } = useUnlockedRewards(user?.uid);
+  const { newlyUnlocked } = useUnlockedRewards(user?.uid, { defer: true });
   const [dismissed, setDismissed] = useState(false);
 
   if (!newlyUnlocked.length || dismissed) return null;
